@@ -88,6 +88,7 @@ namespace NetDriver.AD
         private readonly LogerDevice _log;
         private readonly InboundDevice _inDev;
         private readonly OutboundDevice _outDev;
+        private readonly DecryptorDevice _decDev;
         private readonly ProcessingCenterDevice _porcessingCenter;
 
         private async Task<byte[]> EncPlug(byte[] content) { return content; }
@@ -117,10 +118,11 @@ namespace NetDriver.AD
 
             _inDev = new(this);
             _outDev = new(this);
+            _decDev = new(this);
 
             _porcessingCenter = new(this);
 
-            _log = new();
+            _log = new(false);
         }
 
         public async ValueTask DisposeAsync()
@@ -132,6 +134,7 @@ namespace NetDriver.AD
             await _decryptor.Writer.CompleteAsync();
             await _inDev.DisposeAsync();
             await _outDev.DisposeAsync();
+            await _decDev.DisposeAsync();
             _outbounds.Writer.Complete();
             _cts.Dispose();
         }

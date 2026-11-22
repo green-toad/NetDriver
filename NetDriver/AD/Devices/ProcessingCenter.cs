@@ -51,7 +51,7 @@ namespace NetDriver.AD.Devices
             catch (OperationCanceledException) { }
             catch (Exception e)
             {
-                _composer.Loger.Log(this, e);
+                _composer.Loger.Error(this, e);
             }
         }
 

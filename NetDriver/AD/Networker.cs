@@ -36,9 +36,11 @@ namespace NetDriver.AD
 
         public async Task<Cat?> Send(Cat cat, UInt16 timeout = 2000)
         {
+            _composer.Loger.Log(this, "let`s try send");
             switch (cat.head.type)
             {
                 case Cat.Type.Request:
+                    _composer.Loger.Log(this, "try with answer");
                     await _composer.Outbounds.Writer.WriteAsync(cat);
                     using (var token = CancellationTokenSource.CreateLinkedTokenSource(_composer.Ct))
                     {
@@ -66,6 +68,7 @@ namespace NetDriver.AD
                     }
 
                 default:
+                    _composer.Loger.Log(this, "single message");
                     await _composer.Outbounds.Writer.WriteAsync(cat);
                     return null;
             }

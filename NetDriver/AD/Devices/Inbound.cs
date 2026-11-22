@@ -29,7 +29,7 @@ namespace NetDriver.AD.Devices
             }
             catch(Exception e)
             {
-                _composer.Loger.Log(this, e);
+                _composer.Loger.Error(this, e);
             }
         }
 
@@ -41,6 +41,8 @@ namespace NetDriver.AD.Devices
                 {
                     Memory<byte> buffer = _composer.Inbounds.Writer.GetMemory(4096);
                     var recivedLenght = await _composer.Socket.ReceiveAsync(buffer, _cts.Token);
+
+                    _composer.Loger.Log(this, "catch something");
 
                     if (recivedLenght == 0)
                     {

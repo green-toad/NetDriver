@@ -22,8 +22,10 @@ namespace NetDriver.AD.Devices
             {
                 await foreach (var cat in _composer.Outbounds.Reader.ReadAllAsync(_cts.Token))
                 {
+                    _composer.Loger.Log(this, "let`s send something");
                     var a = await _composer.EncFunc(cat.Compress());
                     await _composer.Socket.SendAsync(a, _cts.Token);
+                    _composer.Loger.Log(this, "we`r send all");
                 }
             }
             catch (OperationCanceledException) { }
@@ -39,7 +41,7 @@ namespace NetDriver.AD.Devices
             }
             catch(Exception e)
             {
-                _composer.Loger.Log(this, e);
+                _composer.Loger.Error(this, e);
             }
         }
     }

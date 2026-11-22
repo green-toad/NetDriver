@@ -119,91 +119,150 @@ Each transmitted unit is a structured frame with the following layout:
 using System;
 using System.Net;
 using System.Net.Sockets;
-using AVcontrol;
-using NetDriver.AE;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using NetDriver.AD;
 
 namespace QA
 {
     public class Program
     {
-        public static async Task Main(string[] args)
+        public static async Task Main()
         {
-            var a = new Side();
-            var b = new Side();
+            Console.WriteLine("========== PLAIN (no encryption) ==========");
+            await RunPair("plain", 22333, null, null);
 
-            await Task.WhenAll([
-                b.Init(Side.Role.ServerSide),
-                a.Init(Side.Role.ClientSide),
-            ]);
+            Console.WriteLine();
+            Console.WriteLine("========== CAESAR (shift +3 / -3) ==========");
+            await RunPair("caesar", 22334, CaesarEnc, CaesarDec);
 
-            await a.networker.Send(false, [1, 2, 3, 1, 3]);
-            await b.networker.Send(false, [1, 2, 3, 1, 3]);
+            Console.WriteLine("\nAll tests finished.");
+        }
 
-            await a.networker.SendFile("/home/nyashka/.config/wallpapers/HONjgUobgAAnUqL.jpg", FileParametrs.Random, 1024 * 16);
+        private static async Task RunPair(string tag, int port, Encrypt? enc, Decrypt? dec)
+        {
+            await using var server = new Side($"{tag}/server", enc, dec);
+            await using var client = new Side($"{tag}/client", enc, dec);
 
-            Console.ReadKey();
+            await Task.WhenAll(
+                server.Listen(port),
+                client.Connect("127.0.0.1", port)
+            );
+            await Task.Delay(200);
 
-            await a.DisposeAsync();
-            await b.DisposeAsync();
+            Console.WriteLine($"[{tag}] --- single ---");
+            await client.SendSingle(Encoding.UTF8.GetBytes("single-msg"));
+            await Task.Delay(300);
+
+            Console.WriteLine($"[{tag}] --- request/answer ---");
+            var answer = await client.SendRequest(Encoding.UTF8.GetBytes("request-msg"));
+            if (answer != null)
+                Console.WriteLine($"[{tag}] CLIENT GOT ANSWER: '{Encoding.UTF8.GetString(answer.body.content)}'");
+            else
+                Console.WriteLine($"[{tag}] CLIENT GOT NO ANSWER (timeout)");
+
+            await Task.Delay(300);
+        }
+
+        private static Task<byte[]> CaesarEnc(byte[] data)
+        {
+            var r = new byte[data.Length];
+            for (int i = 0; i < data.Length; i++) r[i] = (byte)((data[i] + 3) & 0xFF);
+            return Task.FromResult(r);
+        }
+
+        private static Task<byte[]> CaesarDec(byte[] data)
+        {
+            var r = new byte[data.Length];
+            for (int i = 0; i < data.Length; i++) r[i] = (byte)((data[i] - 3) & 0xFF);
+            return Task.FromResult(r);
         }
     }
 
-    internal class Side : IAsyncDisposable
+    internal sealed class Side : IAsyncDisposable
     {
+        private readonly string _name;
+        private readonly Encrypt? _enc;
+        private readonly Decrypt? _dec;
         private readonly CancellationTokenSource _cts = new();
-        private readonly Socket _socket;
-        public Networker networker;
-        public Side()
+        private Socket? _socket;
+        private Networker? _net;
+
+        public Side(string name, Encrypt? enc, Decrypt? dec)
         {
-            _socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            
-            Console.Write("Start!\n");
+            _name = name;
+            _enc = enc;
+            _dec = dec;
         }
 
-        public async Task Init(Role role)
+        public async Task Listen(int port)
         {
-            switch(role)
+            _socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            _socket.Bind(new IPEndPoint(IPAddress.Any, port));
+            _socket.Listen();
+            Console.WriteLine($"[{_name}] listening on :{port}");
+
+            var accepted = await _socket.AcceptAsync(_cts.Token);
+            _net = new Networker(accepted, OnDisconnect, OnCatch, _enc, _dec);
+            Console.WriteLine($"[{_name}] accepted");
+        }
+
+        public async Task Connect(string host, int port)
+        {
+            _socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            await _socket.ConnectAsync(new IPEndPoint(IPAddress.Parse(host), port), _cts.Token);
+            _net = new Networker(_socket, OnDisconnect, OnCatch, _enc, _dec);
+            Console.WriteLine($"[{_name}] connected");
+        }
+
+        public async Task SendSingle(byte[] data)
+        {
+            Console.WriteLine($"[{_name}] >> Single: '{Encoding.UTF8.GetString(data)}'");
+            var cat = Cat.Create(data, Cat.Type.Single);
+            await _net!.Send(cat);
+        }
+
+        public async Task<Cat?> SendRequest(byte[] data)
+        {
+            Console.WriteLine($"[{_name}] >> Request: '{Encoding.UTF8.GetString(data)}'");
+            var cat = Cat.Create(data, Cat.Type.Request);
+            return await _net!.Send(cat, timeout: 2000);
+        }
+
+        private void OnCatch(Cat cat)
+        {
+            var text = Encoding.UTF8.GetString(cat.body.content);
+            Console.WriteLine($"[{_name}] << {cat.head.type}: '{text}'");
+
+            if (cat.head.type == Cat.Type.Request)
             {
-                case Role.ClientSide:
-                    await _socket.ConnectAsync(new IPEndPoint(IPAddress.Parse("127.0.0.1"), 22333), _cts.Token);
-                    networker = new(_socket, IncomingEvent, DisconnectEvent);
-                    break;
-                case Role.ServerSide:
-                    _socket.Bind(new IPEndPoint(IPAddress.Any, 22333));
-                    _socket.Listen();
-                    networker = new(await _socket.AcceptAsync(_cts.Token), IncomingEvent, DisconnectEvent);
-                    break;
+                var response = Encoding.UTF8.GetBytes("echo:" + text);
+                var answer = new Cat(
+                    uid:          cat.head.uid,
+                    contentSize:  (uint)response.Length,
+                    type:         Cat.Type.Answer,
+                    packNumInFlow: null,
+                    content:      response);
+
+                Console.WriteLine($"[{_name}] >> Answer: 'echo:{text}'");
+                _ = _net!.Send(answer);
             }
         }
 
-        private async Task IncomingEvent(ResultContent result)
+        private void OnDisconnect(Socket sock)
         {
-            Console.Write("че то поймал\n");
-        }
-
-        private async void DisconnectEvent(Socket sock)
-        {
-            await DisposeAsync();
+            Console.WriteLine($"[{_name}] disconnected");
         }
 
         public async ValueTask DisposeAsync()
         {
             _cts.Cancel();
-
-            _socket.Disconnect(false);
-            _socket.Close();
-            _socket.Dispose();
-            
-
-            await networker.Dispose();
-
+            if (_net != null) await _net.DisposeAsync();
+            try { _socket?.Shutdown(SocketShutdown.Both); } catch { /* ignored */ }
+            _socket?.Close();
+            _socket?.Dispose();
             _cts.Dispose();
-        }
-
-        public enum Role
-        {
-            ServerSide,
-            ClientSide,
         }
     }
 }
@@ -216,8 +275,8 @@ namespace QA
 | Version | Status |
 |---------|--------|
 | AC | Legacy |
-| AD | Legacy |
-| **AE** | **Active** |
+| AE | Legacy |
+| **AD** | **Active** |
 
 ---
 

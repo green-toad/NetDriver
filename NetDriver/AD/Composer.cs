@@ -122,7 +122,7 @@ namespace NetDriver.AD
 
             _porcessingCenter = new(this);
 
-            _log = new(false);
+            _log = new();
         }
 
         public async ValueTask DisposeAsync()

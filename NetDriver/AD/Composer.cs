@@ -99,7 +99,8 @@ namespace NetDriver.AD
             DisconnectLink disEv,
             CatRetrievalEvent catchEv,
             Encrypt? encrypt,
-            Decrypt? decrypt
+            Decrypt? decrypt,
+            bool enableLog
             )
         {
             _socket = socket;
@@ -122,19 +123,19 @@ namespace NetDriver.AD
 
             _porcessingCenter = new(this);
 
-            _log = new(false);
+            _log = new(enableLog);
         }
 
         public async ValueTask DisposeAsync()
         { // почти все, что не приватное диспозим здесь!
             _cts.Cancel();
-            await _inbounds.Writer.CompleteAsync();
-            await _inbounds.Reader.CompleteAsync();
-            await _decryptor.Reader.CompleteAsync();
-            await _decryptor.Writer.CompleteAsync();
-            await _inDev.DisposeAsync();
-            await _outDev.DisposeAsync();
-            await _decDev.DisposeAsync();
+            try { await _inbounds.Writer.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _inbounds.Reader.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _decryptor.Reader.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _decryptor.Writer.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _inDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _outDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _decDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             _outbounds.Writer.Complete();
             _cts.Dispose();
         }

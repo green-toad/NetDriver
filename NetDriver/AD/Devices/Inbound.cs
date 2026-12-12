@@ -21,16 +21,9 @@ namespace NetDriver.AD.Devices
 
         public async ValueTask DisposeAsync()
         {
-            try
-            {
-                _cts.Cancel();
-                await _reader;
-                _cts.Dispose();
-            }
-            catch(Exception e)
-            {
-                _composer.Loger.Error(this, e);
-            }
+            _cts.Cancel();
+            try { await _reader; } catch (Exception e) { _composer.Loger.Error(this, e); }
+            _cts.Dispose();
         }
 
         private async Task Reading()
@@ -39,18 +32,23 @@ namespace NetDriver.AD.Devices
             {
                 while (!_cts.IsCancellationRequested)
                 {
-                    Memory<byte> buffer = _composer.Inbounds.Writer.GetMemory(4096);
-                    var recivedLenght = await _composer.Socket.ReceiveAsync(buffer, _cts.Token);
-
-                    _composer.Loger.Log(this, "catch something");
-
-                    if (recivedLenght == 0)
+                    try
                     {
-                        _composer.DisconnectEvent(_composer.Socket); // токен отменится при вызове поэтому break не нужен
-                        break;
+                        Memory<byte> buffer = _composer.Inbounds.Writer.GetMemory(4096);
+                        var recivedLenght = await _composer.Socket.ReceiveAsync(buffer, _cts.Token);
+
+                        _composer.Loger.Log(this, "catch something");
+
+                        if (recivedLenght == 0)
+                        {
+                            _composer.DisconnectEvent(_composer.Socket); // токен отменится при вызове поэтому break не нужен
+                            break;
+                        }
+                        _composer.Inbounds.Writer.Advance(recivedLenght);
+                        await _composer.Inbounds.Writer.FlushAsync(_cts.Token);
                     }
-                    _composer.Inbounds.Writer.Advance(recivedLenght);
-                    await _composer.Inbounds.Writer.FlushAsync(_cts.Token);
+                    catch (OperationCanceledException) { }
+                    catch (Exception e) { _composer.Loger.Error(this, e); }
                 }
             }
             catch (OperationCanceledException) { }

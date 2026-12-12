@@ -33,16 +33,9 @@ namespace NetDriver.AD.Devices
 
         public async ValueTask DisposeAsync()
         {
-            try
-            {
-                _cts.Cancel();
-                await _writer;
-                _cts.Dispose();
-            }
-            catch(Exception e)
-            {
-                _composer.Loger.Error(this, e);
-            }
+            _cts.Cancel();
+            try{ await _writer; } catch (Exception e) { _composer.Loger.Error(this, e); }
+            _cts.Dispose();
         }
     }
 }

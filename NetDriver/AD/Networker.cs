@@ -17,7 +17,8 @@ namespace NetDriver.AD
             DisconnectLink disconEv,
             CatRetrievalEvent catchEv,
             Encrypt? encrypt = null,
-            Decrypt? decrypt = null
+            Decrypt? decrypt = null,
+            bool enableLog = true
         )
         {
             _composer = new Composer(
@@ -25,7 +26,8 @@ namespace NetDriver.AD
                 disconEv,
                 catchEv,
                 encrypt,
-                decrypt
+                decrypt,
+                enableLog
             );
         }
 

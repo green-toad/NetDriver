@@ -19,7 +19,7 @@ namespace NetDriver.AD.Devices
         public async ValueTask DisposeAsync()
         {
             _cts.Cancel();
-            await _decryptor;
+            try { await _decryptor; } catch (Exception e) { _composer.Loger.Error(this, e); }
             _cts.Dispose();
         }
 

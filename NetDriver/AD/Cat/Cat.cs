@@ -8,9 +8,9 @@ namespace NetDriver.AD
         public Head head { get; private set; }
         public Body body { get; private set; }
 
-        public static Cat Create(byte[] content, Cat.Type type)
+        public static Cat Create(byte[] content, Cat.Type type, Guid? answerTarget=null)
         {
-            var head = new Head(Guid.NewGuid(), (UInt32)content.Length, type);
+            var head = new Head(answerTarget == null? Guid.NewGuid() : answerTarget.Value, (UInt32)content.Length, type);
             return new Cat(head, new Body(head, content));
         }
 

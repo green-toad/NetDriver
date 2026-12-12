@@ -48,7 +48,7 @@ namespace NetDriver.AD
         public Encrypt EncFunc { get; }
         public Decrypt DecFunc { get; }
 
-        public LogerDevice Loger { get; }
+        public LoggerDevice Loger { get; }
     }
     internal class Composer : IComposer
     {
@@ -72,7 +72,7 @@ namespace NetDriver.AD
 
         public ConcurrentDictionary<Guid, TaskCompletionSource<Cat>> AnswerRequests => _answerRequests;
 
-        public LogerDevice Loger => _log;
+        public LoggerDevice Loger => _log;
 
         private readonly Pipe _inbounds;
         private readonly Pipe _decryptor;
@@ -85,7 +85,7 @@ namespace NetDriver.AD
         private readonly Encrypt _enc;
         private readonly Decrypt _dec;
 
-        private readonly LogerDevice _log;
+        private readonly LoggerDevice _log;
         private readonly InboundDevice _inDev;
         private readonly OutboundDevice _outDev;
         private readonly DecryptorDevice _decDev;
@@ -122,7 +122,7 @@ namespace NetDriver.AD
 
             _porcessingCenter = new(this);
 
-            _log = new();
+            _log = new(false);
         }
 
         public async ValueTask DisposeAsync()

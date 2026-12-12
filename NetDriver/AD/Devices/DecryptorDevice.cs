@@ -29,7 +29,7 @@ namespace NetDriver.AD.Devices
             {
                 try
                 {
-                    var income = await _composer.Inbounds.Reader.ReadAsync();
+                    var income = await _composer.Inbounds.Reader.ReadAsync(_cts.Token);
                     var bytes = income.Buffer.ToArray();
                     _composer.Inbounds.Reader.AdvanceTo(income.Buffer.End);
 

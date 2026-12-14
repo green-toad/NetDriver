@@ -95,15 +95,15 @@ namespace NetDriver.AD
 
         public class Body
         {
-            public readonly UInt16? packNumInFlow;
+            public readonly UInt32? packNumInFlow;
             public readonly byte[] content;
 
             public Body(Head head, byte[] content)
             {
-                if (head.type == Cat.Type.FilePart)
+                if (head.type == Type.FilePart)
                 {
-                    packNumInFlow = FromBinary.BigEndian<UInt16>(content[..2]);
-                    this.content = content[2..];
+                    packNumInFlow = FromBinary.BigEndian<UInt32>(content[..4]);
+                    this.content = content[4..];
                 }
                 else
                 {
@@ -111,7 +111,7 @@ namespace NetDriver.AD
                 }
             }
 
-            public Body(UInt16? packNumInFlow, byte[] content)
+            public Body(UInt32? packNumInFlow, byte[] content)
             {
                 this.packNumInFlow = packNumInFlow;
                 this.content = content;
@@ -123,8 +123,8 @@ namespace NetDriver.AD
 
                 if (body.packNumInFlow != null)
                 {
-                    Buffer.BlockCopy(ToBinary.BigEndian<UInt16>(body.packNumInFlow.Value), 0, buff, 0, 2);
-                    Buffer.BlockCopy(body.content, 0, buff, 2, body.content.Length);
+                    Buffer.BlockCopy(ToBinary.BigEndian<UInt32>(body.packNumInFlow.Value), 0, buff, 0, 4);
+                    Buffer.BlockCopy(body.content, 0, buff, 4, body.content.Length);
                 }
                 else
                 {
@@ -144,6 +144,7 @@ namespace NetDriver.AD
             Answer = 4,
             FileStreamConfig = 5,
             FilePart = 6,
+            DropFileStream = 7,
         }
     }
 }

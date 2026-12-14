@@ -18,7 +18,8 @@ namespace NetDriver.AD
             CatRetrievalEvent catchEv,
             Encrypt? encrypt = null,
             Decrypt? decrypt = null,
-            bool enableLog = true
+            bool enableLog = true,
+            string downloadsPath="./Downloads"
         )
         {
             _composer = new Composer(
@@ -27,8 +28,10 @@ namespace NetDriver.AD
                 catchEv,
                 encrypt,
                 decrypt,
-                enableLog
+                enableLog,
+                downloadsPath
             );
+            Directory.CreateDirectory(_composer.DownloadsPath);
         }
 
         public async ValueTask DisposeAsync()
@@ -36,7 +39,7 @@ namespace NetDriver.AD
             await _composer.DisposeAsync();
         }
 
-        public async Task<Cat?> Send(Cat cat, UInt16 timeout = 2000)
+        public async Task<Cat?> Send(Cat cat, UInt16 timeout=2000)
         {
             _composer.Loger.Log(this, "let`s try send");
             switch (cat.head.type)
@@ -74,6 +77,11 @@ namespace NetDriver.AD
                     await _composer.Outbounds.Writer.WriteAsync(cat);
                     return null;
             }
+        }
+
+        public async Task SendFile(string pathToFile, UInt16 timeout=2000)
+        {
+
         }
     }
 }

@@ -40,6 +40,12 @@ namespace NetDriver.AD.Devices
                                 res.TrySetResult(cat);
                             }
                             break;
+                        case Cat.Type.FileStreamConfig:
+                            await _composer.FileDownloadRequest.Writer.WriteAsync(cat);
+                            break;
+                        case Cat.Type.FilePart:
+                            await _composer.FileDownloadRequest.Writer.WriteAsync(cat);
+                            break;
                         case Cat.Type.PING:
                             break;
                         default:

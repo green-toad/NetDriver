@@ -48,6 +48,9 @@ namespace NetDriver.AD
         public Encrypt EncFunc { get; }
         public Decrypt DecFunc { get; }
 
+        public string DownloadsPath { get; }
+        public Channel<Cat> FileDownloadRequest { get; }
+
         public LoggerDevice Loger { get; }
     }
     internal class Composer : IComposer
@@ -74,9 +77,14 @@ namespace NetDriver.AD
 
         public LoggerDevice Loger => _log;
 
+        public string DownloadsPath => _downloadsPath;
+
+        public Channel<Cat> FileDownloadRequest => _fileDownloadRequest;
+
         private readonly Pipe _inbounds;
         private readonly Pipe _decryptor;
         private readonly Channel<Cat> _outbounds = Channel.CreateBounded<Cat>(100);
+        private readonly Channel<Cat> _fileDownloadRequest = Channel.CreateBounded<Cat>(500);
         private readonly ConcurrentDictionary<Guid, TaskCompletionSource<Cat>> _answerRequests = new();
         private readonly CancellationTokenSource _cts = new();
         private readonly Socket _socket;
@@ -85,11 +93,13 @@ namespace NetDriver.AD
         private readonly Encrypt _enc;
         private readonly Decrypt _dec;
 
+        private readonly string _downloadsPath;
+
         private readonly LoggerDevice _log;
         private readonly InboundDevice _inDev;
         private readonly OutboundDevice _outDev;
         private readonly DecryptorDevice _decDev;
-        private readonly ProcessingCenterDevice _porcessingCenter;
+        private readonly ProcessingCenterDevice _processingCenter;
 
         private async Task<byte[]> EncPlug(byte[] content) { return content; }
         private async Task<byte[]> DecPlug(byte[] content) { return content; }
@@ -100,7 +110,8 @@ namespace NetDriver.AD
             CatRetrievalEvent catchEv,
             Encrypt? encrypt,
             Decrypt? decrypt,
-            bool enableLog
+            bool enableLog,
+            string downloadsPath
             )
         {
             _socket = socket;
@@ -121,21 +132,25 @@ namespace NetDriver.AD
             _outDev = new(this);
             _decDev = new(this);
 
-            _porcessingCenter = new(this);
+            _processingCenter = new(this);
 
             _log = new(enableLog);
+            _downloadsPath = downloadsPath;
         }
 
         public async ValueTask DisposeAsync()
         { // почти все, что не приватное диспозим здесь!
             _cts.Cancel();
+            try { await _inDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _outDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _decDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _processingCenter.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _inbounds.Writer.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _inbounds.Reader.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _decryptor.Reader.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _decryptor.Writer.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
-            try { await _inDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
-            try { await _outDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
-            try { await _decDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _socket.DisconnectAsync(false); } catch (Exception e) { _log.Error(this, e); }
+            _fileDownloadRequest.Writer.Complete();
             _outbounds.Writer.Complete();
             _cts.Dispose();
         }

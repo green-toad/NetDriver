@@ -59,7 +59,7 @@ namespace NetDriver.AD
         {
             public readonly Guid uid;
             public readonly UInt32 contentSize;
-            public readonly Cat.Type type;
+            public readonly Type type;
 
             public Head(byte[] content)
             {

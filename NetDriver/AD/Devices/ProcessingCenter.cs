@@ -46,9 +46,6 @@ namespace NetDriver.AD.Devices
                         case Cat.Type.FilePart:
                             await _composer.FileDownloadRequest.Writer.WriteAsync(cat);
                             break;
-                        case Cat.Type.DropFileStream:
-                            await _composer.FileDownloadRequest.Writer.WriteAsync(cat);
-                            break;
                         case Cat.Type.PING:
                             break;
                         default:

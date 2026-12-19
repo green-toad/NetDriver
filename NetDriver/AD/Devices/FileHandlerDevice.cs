@@ -42,75 +42,47 @@ namespace NetDriver.AD.Devices
                     switch (filePart.head.type)
                     {
                         case Cat.Type.FileStreamConfig:
-                            try
-                            {
-                                //                                                                (количество чанков)
-                                //content in cat body [name lenght : UInt16][filename : namelenght][size : UInt32][single part size : UInt16]
-                                Int32 offset = 0;
-                                UInt16 lenght = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
-                                offset += 2;
-                                string filename = Path.Combine(_composer.DownloadsPath, Path.GetFileName(FromBinary.Utf16(filePart.body.content.AsSpan(offset, lenght))));
-                                offset += lenght;
-                                UInt32 size = FromBinary.LittleEndian<UInt32>(filePart.body.content.AsSpan(offset, 4));
-                                offset += 4;
-                                UInt16 singlePartSize = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
+                            //                                                                (количество чанков)
+                            //content in cat body [name lenght : UInt16][filename : namelenght][size : UInt16][single part size : UInt16]
+                            Int32 offset = 0;
+                            UInt16 lenght = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
+                            offset += 2;
+                            string filename = Path.Combine(_composer.DownloadsPath, FromBinary.Utf16(filePart.body.content.AsSpan(offset, lenght)));
+                            offset += lenght;
+                            UInt16 size = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
+                            offset += 2;
+                            UInt16 singlePartSize = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
 
-                                var fs = new FileStream(filename, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
+                            var fs = new FileStream(filename, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
 
-                                _fileContainer.TryAdd(filePart.head.uid, new FileSettings(filename, size, singlePartSize, fs));
-                                await _composer.Outbounds.Writer.WriteAsync(Cat.Create([15], Cat.Type.Answer, filePart.head.uid));
-                            }
-                            catch (Exception e)
-                            {
-                                _composer.Loger.Error(this, e);
-                                await _composer.Outbounds.Writer.WriteAsync(Cat.Create([10], Cat.Type.Answer, filePart.head.uid));
-                                if (_fileContainer.TryRemove(filePart.head.uid, out var rtd))
-                                {
-                                    await rtd.FS.DisposeAsync();
-                                    try{ File.Delete(rtd.Filename); } catch (Exception ee) { _composer.Loger.Error(this, ee); }
-                                }
-                            }
-
+                            _fileContainer.TryAdd(filePart.head.uid, new FileSettings(filename, size, singlePartSize, fs));
                             break;
 
 
 
                         case Cat.Type.FilePart:
-                                // content in cat body --> only file content ☆*: .｡. o(≧▽≦)o .｡.:*☆
+                            // content in cat body --> only file content ☆*: .｡. o(≧▽≦)o .｡.:*☆
+                            ready = false;
+                            if (_fileContainer.TryGetValue(filePart.head.uid, out var res))
+                            {
+                                //                  (конкретно здесь гарантируется наличие)
+                                Int64 startPosition = filePart.body.packNumInFlow.Value * (Int64)res.SinglePartSize;
+                                res.FS.Position = startPosition;
+                                await res.FS.WriteAsync(filePart.body.content, _cts.Token);
+                                res.writeNow++;
+                                ready = res.writeNow == res.Size;
+                            }
+                            if (ready)
+                            {
+                                if (_fileContainer.TryRemove(filePart.head.uid, out var readyToDie))
+                                {
+                                    await readyToDie.FS.DisposeAsync();
+                                }
                                 ready = false;
-                                if (_fileContainer.TryGetValue(filePart.head.uid, out var res))
-                                {
-                                    //                  (конкретно здесь гарантируется наличие)
-                                    if (filePart.body.packNumInFlow.Value < res.writeNow)
-                                    {
-                                        await _composer.Outbounds.Writer.WriteAsync(Cat.Create(ToBinary.LittleEndian<UInt32>(filePart.body.packNumInFlow.Value), Cat.Type.Answer, filePart.head.uid));
-                                        break;
-                                    }
-                                    Int64 startPosition = (Int64)filePart.body.packNumInFlow.Value * res.SinglePartSize;
-                                    res.FS.Position = startPosition;
-                                    await res.FS.WriteAsync(filePart.body.content, _cts.Token);
-                                    res.writeNow++;
-                                    await _composer.Outbounds.Writer.WriteAsync(Cat.Create(ToBinary.LittleEndian<UInt32>(filePart.body.packNumInFlow.Value), Cat.Type.Answer, filePart.head.uid));
-                                    ready = res.writeNow == res.Size;
-                                }
-                                if (ready)
-                                {
-                                    if (_fileContainer.TryRemove(filePart.head.uid, out var readyToDie))
-                                    {
-                                        await readyToDie.FS.DisposeAsync();
-                                    }
-                                    ready = false;
-                                }
-                                break;
-                            case Cat.Type.DropFileStream:
-                                if (_fileContainer.TryRemove(filePart.head.uid, out var rTD))
-                                {
-                                    await rTD.FS.DisposeAsync();
-                                    File.Delete(rTD.Filename);
-                                }
-                                break;
                             }
-                            }
+                            break;
+                    }
+                }
                 catch (Exception e) { _composer.Loger.Error(this, e); }
             }
         }
@@ -129,13 +101,13 @@ namespace NetDriver.AD.Devices
             _cts.Dispose();
         }
 
-        private sealed class FileSettings(string fln, UInt32 sz, UInt16 spsz, FileStream fs)
+        private sealed class FileSettings(string fln, UInt16 sz, UInt16 spsz, FileStream fs)
         {
             public readonly string Filename = fln;
-            public readonly UInt32 Size = sz;
+            public readonly UInt16 Size = sz;
             public readonly UInt16 SinglePartSize = spsz;
             public readonly FileStream FS = fs;
-            public UInt32 writeNow = 0;
+            public UInt16 writeNow = 0;
         }
         /*
         иможно было бы сделать подкласс агрегатор, в котором работать и писать все в файл, и под каждый файл создавать свой объект

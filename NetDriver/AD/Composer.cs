@@ -99,7 +99,6 @@ namespace NetDriver.AD
         private readonly InboundDevice _inDev;
         private readonly OutboundDevice _outDev;
         private readonly DecryptorDevice _decDev;
-        private readonly FileDownloaderDevice _fileDownloadDevice;
         private readonly ProcessingCenterDevice _processingCenter;
 
         private async Task<byte[]> EncPlug(byte[] content) { return content; }
@@ -129,14 +128,14 @@ namespace NetDriver.AD
                 resumeWriterThreshold: 32 * 1024,
                 useSynchronizationContext: false));
 
-            _log = new(enableLog);
-            _downloadsPath = downloadsPath;
-
             _inDev = new(this);
             _outDev = new(this);
             _decDev = new(this);
-            _fileDownloadDevice = new(this);
+
             _processingCenter = new(this);
+
+            _log = new(enableLog);
+            _downloadsPath = downloadsPath;
         }
 
         public async ValueTask DisposeAsync()
@@ -145,7 +144,6 @@ namespace NetDriver.AD
             try { await _inDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _outDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _decDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
-            try { await _fileDownloadDevice.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _processingCenter.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _inbounds.Writer.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _inbounds.Reader.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }

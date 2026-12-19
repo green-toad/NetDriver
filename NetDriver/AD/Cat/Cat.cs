@@ -1,24 +1,30 @@
-using System;
-using AVcontrol;
+using System.Buffers.Binary;
 
 namespace NetDriver.AD
 {
-    public class Cat
+    public partial class Cat
     {
-        public Head head { get; private set; }
-        public Body body { get; private set; }
+        public const int UidSize       = 16;
+        public const int SizeSize      = 4;
+        public const int TypeSize      = 1;
+        public const int HeadSize      = UidSize + SizeSize + TypeSize;   // 21
 
-        public static Cat Create(byte[] content, Cat.Type type, Guid? answerTarget=null)
+        public const int UidOffset     = 0;
+        public const int SizeOffset    = UidOffset + UidSize;             // 16
+        public const int TypeOffset    = SizeOffset + SizeSize;           // 20
+
+        public const int PartIndexSize = 4;
+
+        public Head head { get; }
+        public Body body { get; }
+
+        public static Cat Create(byte[] content, Type type, Guid? answerTarget = null)
         {
-            var head = new Head(answerTarget == null? Guid.NewGuid() : answerTarget.Value, (UInt32)content.Length, type);
+            var head = new Head(answerTarget ?? Guid.NewGuid(), (UInt32)content.Length, type);
             return new Cat(head, new Body(head, content));
         }
-
-        public Cat(byte[] bytes)
-        {
-            head = new Head(bytes[..21]);
-            if (bytes.Length > 21) body = new Body(head, bytes[21..]);
-        }
+        public Cat(Guid uid, Type type, Body body) : this(new Head(uid, (UInt32)body.WireLength, type), body)
+        { }
 
         public Cat(Head head, Body body)
         {
@@ -26,33 +32,27 @@ namespace NetDriver.AD
             this.body = body;
         }
 
-        public Cat(Guid uid, UInt32 contentSize, Cat.Type type, UInt16? packNumInFlow, byte[] content)
+        public Cat(byte[] frame)
         {
-            head = new Head(uid, contentSize, type);
-            body = new Body(packNumInFlow, content);
+            if (frame.Length < HeadSize)
+                throw new FormatException($"frame shorter than head ({frame.Length} < {HeadSize})");
+
+            head = new Head(frame.AsSpan(0, HeadSize));
+            if (frame.Length - HeadSize != head.contentSize)
+                throw new FormatException("frame size does not match head.contentSize");
+
+            body = new Body(head, frame[HeadSize..]);
         }
 
         public byte[] Compress()
         {
-            if (head == null || body == null)
-                return [0];
-            var headBytes = Head.Comporess(head);
-            var bodyBytes = Body.Compress(body);
+            if (head.contentSize != body.WireLength)
+                throw new InvalidOperationException("head.contentSize != body size");
 
-            var res = new byte[headBytes.Length + bodyBytes.Length];
-
-            Buffer.BlockCopy(headBytes, 0, res, 0, headBytes.Length);
-            Buffer.BlockCopy(bodyBytes, 0, res, headBytes.Length, bodyBytes.Length);
-
+            var res = new byte[HeadSize + body.WireLength];
+            head.WriteTo(res);
+            body.WriteTo(res.AsSpan(HeadSize));
             return res;
-        }
-
-        public void InitBody(byte[] content)
-        {
-            if (head != null && body == null)
-            {
-                body = new Body(head, content);
-            }
         }
 
         public class Head
@@ -61,77 +61,85 @@ namespace NetDriver.AD
             public readonly UInt32 contentSize;
             public readonly Type type;
 
-            public Head(byte[] content)
-            {
-                if (content.Length != 21)
-                {
-                    throw new Exception("Wrong Size");
-                }
-
-                uid = new Guid(content.AsSpan(0, 16));
-                contentSize = FromBinary.LittleEndian<UInt32>(content.AsSpan(16, 4));
-                type = (Cat.Type)content[20];
-            }
-
-            public Head(Guid uid, UInt32 contentSize, Cat.Type type)
+            public Head(Guid uid, UInt32 contentSize, Type type)
             {
                 this.uid = uid;
                 this.contentSize = contentSize;
                 this.type = type;
             }
 
-            public static byte[] Comporess(Head head)
+            public Head(ReadOnlySpan<byte> bytes)
             {
-                var res = new byte[21];
+                if (bytes.Length != HeadSize)
+                    throw new FormatException($"Wrong head size: {bytes.Length}, expected {HeadSize}");
 
-                Buffer.BlockCopy(head.uid.ToByteArray(), 0, res, 0, 16);
-                Buffer.BlockCopy(ToBinary.LittleEndian(head.contentSize), 0, res, 16, 4);
+                uid         = new Guid(bytes.Slice(UidOffset, UidSize));
+                contentSize = BinaryPrimitives.ReadUInt32LittleEndian(bytes[SizeOffset..]);
+                type        = (Type)bytes[TypeOffset];
+            }
 
-                res[20] = (byte)head.type;
+            public void WriteTo(Span<byte> dest)
+            {
+                uid.TryWriteBytes(dest[UidOffset..]);
+                BinaryPrimitives.WriteUInt32LittleEndian(dest[SizeOffset..], contentSize);
+                dest[TypeOffset] = (byte)type;
+            }
 
+            public static byte[] Compress(Head head)
+            {
+                var res = new byte[HeadSize];
+                head.WriteTo(res);
                 return res;
             }
         }
 
         public class Body
         {
-            public readonly UInt16? packNumInFlow;
+            public readonly UInt32? packNumInFlow;
             public readonly byte[] content;
 
-            public Body(Head head, byte[] content)
+            public Body(Head head, byte[] wire)
             {
-                if (head.type == Cat.Type.FilePart)
+                if (head.type == Type.FilePart)
                 {
-                    packNumInFlow = FromBinary.BigEndian<UInt16>(content[..2]);
-                    this.content = content[2..];
+                    if (wire.Length < PartIndexSize)
+                        throw new FormatException("FilePart body shorter than chunk index");
+
+                    packNumInFlow = BinaryPrimitives.ReadUInt32BigEndian(wire);
+                    content = wire[PartIndexSize..];
                 }
                 else
                 {
-                    this.content = content;
+                    content = wire;
                 }
             }
 
-            public Body(UInt16? packNumInFlow, byte[] content)
+            public Body(UInt32? packNumInFlow, byte[] content)
             {
                 this.packNumInFlow = packNumInFlow;
                 this.content = content;
             }
 
-            public static byte[] Compress(Body body)
-            {
-                byte[] buff = new byte[(body.packNumInFlow == null ? 0 : 2) + body.content.Length];
+            public int WireLength => (packNumInFlow == null ? 0 : PartIndexSize) + content.Length;
 
-                if (body.packNumInFlow != null)
+            public void WriteTo(Span<byte> dest)
+            {
+                if (packNumInFlow != null)
                 {
-                    Buffer.BlockCopy(ToBinary.BigEndian<UInt16>(body.packNumInFlow.Value), 0, buff, 0, 2);
-                    Buffer.BlockCopy(body.content, 0, buff, 2, body.content.Length);
+                    BinaryPrimitives.WriteUInt32BigEndian(dest, packNumInFlow.Value);
+                    content.CopyTo(dest[PartIndexSize..]);
                 }
                 else
                 {
-                    Buffer.BlockCopy(body.content, 0, buff, 0, body.content.Length);
+                    content.CopyTo(dest);
                 }
+            }
 
-                return buff;
+            public static byte[] Compress(Body body)
+            {
+                var res = new byte[body.WireLength];
+                body.WriteTo(res);
+                return res;
             }
         }
 
@@ -144,6 +152,7 @@ namespace NetDriver.AD
             Answer = 4,
             FileStreamConfig = 5,
             FilePart = 6,
+            DropFileStream = 7,
         }
     }
 }

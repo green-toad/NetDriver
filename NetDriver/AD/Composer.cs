@@ -51,6 +51,7 @@ namespace NetDriver.AD
         public string DownloadsPath { get; }
         public Channel<Cat> FileDownloadRequest { get; }
 
+        public CatSenderDevice Sender { get; }
         public LoggerDevice Loger { get; }
     }
     internal class Composer : IComposer
@@ -81,6 +82,8 @@ namespace NetDriver.AD
 
         public Channel<Cat> FileDownloadRequest => _fileDownloadRequest;
 
+        public CatSenderDevice Sender => _sendDev;
+
         private readonly Pipe _inbounds;
         private readonly Pipe _decryptor;
         private readonly Channel<Cat> _outbounds = Channel.CreateBounded<Cat>(100);
@@ -99,6 +102,8 @@ namespace NetDriver.AD
         private readonly InboundDevice _inDev;
         private readonly OutboundDevice _outDev;
         private readonly DecryptorDevice _decDev;
+        private readonly CatSenderDevice _sendDev;
+        private readonly FileDownloaderDevice _fileDownloadDevice;
         private readonly ProcessingCenterDevice _processingCenter;
 
         private async Task<byte[]> EncPlug(byte[] content) { return content; }
@@ -128,13 +133,15 @@ namespace NetDriver.AD
                 resumeWriterThreshold: 32 * 1024,
                 useSynchronizationContext: false));
 
+            _log = new(enableLog);
+
             _inDev = new(this);
             _outDev = new(this);
             _decDev = new(this);
-
+            _sendDev = new(this);
             _processingCenter = new(this);
+            _fileDownloadDevice = new(this);
 
-            _log = new(enableLog);
             _downloadsPath = downloadsPath;
         }
 
@@ -144,6 +151,8 @@ namespace NetDriver.AD
             try { await _inDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _outDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _decDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _sendDev.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
+            try { await _fileDownloadDevice.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _processingCenter.DisposeAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _inbounds.Writer.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }
             try { await _inbounds.Reader.CompleteAsync(); } catch (Exception e) { _log.Error(this, e); }

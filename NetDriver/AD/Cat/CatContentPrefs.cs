@@ -13,7 +13,6 @@ namespace NetDriver.AD
         public static readonly byte[] DropPayload = [0];
 
         public enum FileAck : byte { Reject = 10, Accept = 15 }
-
         //                              [nameLen][name UTF-16][chunkCount][chunkSize]
         public readonly record struct FileConfig(string Name, UInt32 ChunkCount, UInt16 ChunkSize)
         {
@@ -57,10 +56,11 @@ namespace NetDriver.AD
         public static Cat FileChunk(Guid fileUid, UInt32 index, byte[] data)
             => new(fileUid, Type.FilePart, new Body(index, data));
 
-        public static Cat FileDrop(Guid fileUid)
-            => Create(DropPayload, Type.DropFileStream, fileUid);
 
-        public static Cat FileAnswer(Guid fileUid, FileAck ack)
+
+
+
+        public static Cat FileConfigAck(Guid fileUid, FileAck ack)
             => Create([(byte)ack], Type.Answer, fileUid);
 
         public static Cat ChunkAck(Guid fileUid, UInt32 index)
@@ -70,9 +70,19 @@ namespace NetDriver.AD
             return Create(buf, Type.Answer, fileUid);
         }
 
+
+
+
+        public static Cat FileDrop(Guid fileUid)
+            => Create(DropPayload, Type.DropFileStream, fileUid);
+
+
+
+
+
         public FileConfig AsFileConfig() => FileConfig.Decode(body.content);
 
-        public FileAck? AsFileAck()
+        public FileAck? AsFileConfigAck()
             => body.content is [var b] && Enum.IsDefined((FileAck)b) ? (FileAck)b : null;
 
         public UInt32? AsChunkAck()

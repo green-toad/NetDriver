@@ -42,23 +42,21 @@ namespace NetDriver.AD.Devices
                     switch (filePart.head.type)
                     {
                         case Cat.Type.FileStreamConfig:
-                            //                                                                (количество чанков)
-                            //content in cat body [name lenght : UInt16][filename : namelenght][size : UInt16][single part size : UInt16]
-                            Int32 offset = 0;
-                            UInt16 lenght = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
-                            offset += 2;
-                            string filename = Path.Combine(_composer.DownloadsPath, FromBinary.Utf16(filePart.body.content.AsSpan(offset, lenght)));
-                            offset += lenght;
-                            UInt16 size = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
-                            offset += 2;
-                            UInt16 singlePartSize = FromBinary.LittleEndian<UInt16>(filePart.body.content.AsSpan(offset, 2));
-
-                            var fs = new FileStream(filename, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
-
-                            _fileContainer.TryAdd(filePart.head.uid, new FileSettings(filename, size, singlePartSize, fs));
+                            try
+                            {
+                                var conf = filePart.AsFileConfig();
+                                var path = Path.Combine(_composer.DownloadsPath, Path.GetFileName(conf.Name));
+                                var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, true);
+                                if (_fileContainer.TryAdd(filePart.head.uid, new FileSettings(conf.Name, conf.ChunkCount, conf.ChunkSize, fs)))
+                                {
+                                    await _composer.Sender.FileConfigAck(filePart.head.uid, true);
+                                }
+                            }
+                            catch
+                            {
+                                await _composer.Sender.FileConfigAck(filePart.head.uid, false);
+                            }
                             break;
-
-
 
                         case Cat.Type.FilePart:
                             // content in cat body --> only file content ☆*: .｡. o(≧▽≦)o .｡.:*☆
@@ -66,11 +64,18 @@ namespace NetDriver.AD.Devices
                             if (_fileContainer.TryGetValue(filePart.head.uid, out var res))
                             {
                                 //                  (конкретно здесь гарантируется наличие)
+                                if (filePart.body.packNumInFlow.Value < res.writeNow)
+                                {
+                                    await _composer.Sender.FileChunckAck(filePart.head.uid, filePart.body.packNumInFlow.Value);
+                                    continue;
+                                }
+                                if (filePart.body.packNumInFlow.Value > res.writeNow) continue;
                                 Int64 startPosition = filePart.body.packNumInFlow.Value * (Int64)res.SinglePartSize;
                                 res.FS.Position = startPosition;
                                 await res.FS.WriteAsync(filePart.body.content, _cts.Token);
                                 res.writeNow++;
                                 ready = res.writeNow == res.Size;
+                                await _composer.Sender.FileChunckAck(filePart.head.uid, filePart.body.packNumInFlow.Value);
                             }
                             if (ready)
                             {
@@ -79,6 +84,16 @@ namespace NetDriver.AD.Devices
                                     await readyToDie.FS.DisposeAsync();
                                 }
                                 ready = false;
+                            }
+                            break;
+
+                        case Cat.Type.DropFileStream:
+                            if (_fileContainer.TryGetValue(filePart.head.uid, out var resToDrop))
+                            {
+                                if (_fileContainer.TryRemove(filePart.head.uid, out var readyToDie))
+                                {
+                                    await readyToDie.FS.DisposeAsync();
+                                }
                             }
                             break;
                     }
@@ -101,13 +116,13 @@ namespace NetDriver.AD.Devices
             _cts.Dispose();
         }
 
-        private sealed class FileSettings(string fln, UInt16 sz, UInt16 spsz, FileStream fs)
+        private sealed class FileSettings(string fln, UInt32 sz, UInt16 spsz, FileStream fs)
         {
             public readonly string Filename = fln;
-            public readonly UInt16 Size = sz;
+            public readonly UInt32 Size = sz;
             public readonly UInt16 SinglePartSize = spsz;
             public readonly FileStream FS = fs;
-            public UInt16 writeNow = 0;
+            public UInt16 writeNow = 0; // аналогично начинаем с нуля (по идеи важно синхронизировать счетчик отправителя и получателя)
         }
         /*
         иможно было бы сделать подкласс агрегатор, в котором работать и писать все в файл, и под каждый файл создавать свой объект
